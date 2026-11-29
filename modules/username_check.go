@@ -111,7 +111,15 @@ func statusCodeCheck(urlTemplate string) func(string) PlatformCheck {
 		}
 		defer resp.Body.Close()
 
-		check.Found = resp.StatusCode == http.StatusOK
+		switch resp.StatusCode {
+		case http.StatusOK:
+			check.Found = true
+		case http.StatusNotFound, http.StatusGone:
+			// genuinely not there
+		default:
+			// a block page, rate limit or outage says nothing about the profile
+			check.Error = fmt.Sprintf("could not determine (HTTP %d)", resp.StatusCode)
+		}
 		return check
 	}
 }
