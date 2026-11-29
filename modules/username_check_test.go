@@ -48,3 +48,31 @@ func TestStatusCodeCheckDoesNotFollowSlashIntoAnotherPage(t *testing.T) {
 		t.Errorf("username with a query string was reported as found: %+v", got)
 	}
 }
+
+// Only a 404 (or 410) means "not found". A block page, rate limit or server
+// error must say "couldn't tell", not a confident "not found".
+func TestStatusCodeCheckOnlyTrustsOKAndNotFound(t *testing.T) {
+	status := map[string]int{
+		"/real": http.StatusOK, "/gone": http.StatusNotFound, "/deleted": http.StatusGone,
+		"/blocked": http.StatusForbidden, "/limited": http.StatusTooManyRequests, "/broken": http.StatusBadGateway,
+	}
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(status[r.URL.Path])
+	}))
+	defer srv.Close()
+	check := statusCodeCheck(srv.URL + "/%s")
+
+	if got := check("real"); !got.Found || got.Error != "" {
+		t.Errorf("200: got %+v, want found", got)
+	}
+	for _, name := range []string{"gone", "deleted"} {
+		if got := check(name); got.Found || got.Error != "" {
+			t.Errorf("%s: got %+v, want a clean not found", name, got)
+		}
+	}
+	for _, name := range []string{"blocked", "limited", "broken"} {
+		if got := check(name); got.Found || got.Error == "" {
+			t.Errorf("%s (HTTP %d): got %+v, want an undetermined result with an error", name, status["/"+name], got)
+		}
+	}
+}

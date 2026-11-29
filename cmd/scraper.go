@@ -2,7 +2,10 @@ package cmd
 
 import (
 	"fmt"
+	"io"
+	"os"
 	"sync"
+	"time"
 
 	"go-osint-scraper/modules"
 
@@ -16,6 +19,7 @@ var (
 	outputPath     string
 	scanPorts      bool
 	scanVariations bool
+	jsonOutput     bool
 )
 
 const banner = `
@@ -37,11 +41,13 @@ var rootCmd = &cobra.Command{
 	Short: "OSINT scraper for gathering public intel",
 	Run: func(cmd *cobra.Command, args []string) {
 		if domain == "" && username == "" {
-			fmt.Println("Nothing to do: pass --domain and/or --user. Run with --help for usage.")
+			fmt.Fprintln(os.Stderr, "Nothing to do: pass --domain and/or --user. Run with --help for usage.")
 			return
 		}
 
-		fmt.Print(banner)
+		if !jsonOutput {
+			fmt.Print(banner)
+		}
 
 		var domainResult modules.DomainResult
 		var usernameResult modules.UsernameResult
@@ -66,19 +72,44 @@ var rootCmd = &cobra.Command{
 
 		wg.Wait()
 
-		if domain != "" {
-			printDomainResult(domainResult)
+		if err := writeResults(os.Stdout, domainResult, usernameResult, cmd.Flags().Changed("output")); err != nil {
+			fmt.Fprintln(os.Stderr, "Error:", err)
+			os.Exit(1)
 		}
-		if username != "" {
-			printUsernameResult(usernameResult)
-		}
-
-		if err := modules.ExportResults(domainResult, usernameResult, outputPath); err != nil {
-			fmt.Println("Error:", err)
-			return
-		}
-		fmt.Printf("\n[+] Full results saved to %s\n", outputPath)
 	},
+}
+
+// writeResults prints the results and writes the report file.
+//
+// With --json, stdout gets only the JSON (no banner or colour) so it can be
+// piped into other tools, and the text report is written only if --output was
+// given explicitly, so a pipeline doesn't leave osint_report.txt behind.
+func writeResults(stdout io.Writer, d modules.DomainResult, u modules.UsernameResult, outputSet bool) error {
+	if jsonOutput {
+		if err := modules.WriteJSON(stdout, modules.NewJSONReport(d, u, time.Now())); err != nil {
+			return fmt.Errorf("writing JSON: %w", err)
+		}
+		if !outputSet {
+			return nil
+		}
+		if err := modules.ExportResults(d, u, outputPath); err != nil {
+			return err
+		}
+		fmt.Fprintf(os.Stderr, "[+] Full results saved to %s\n", outputPath)
+		return nil
+	}
+
+	if d.Domain != "" {
+		printDomainResult(d)
+	}
+	if u.Username != "" {
+		printUsernameResult(u)
+	}
+	if err := modules.ExportResults(d, u, outputPath); err != nil {
+		return err
+	}
+	fmt.Fprintf(stdout, "\n[+] Full results saved to %s\n", outputPath)
+	return nil
 }
 
 // scanDomain runs every domain module concurrently and waits for them all to
@@ -126,6 +157,7 @@ func Execute() {
 	rootCmd.PersistentFlags().StringVarP(&outputPath, "output", "o", "osint_report.txt", "File to write the full report to")
 	rootCmd.PersistentFlags().BoolVarP(&scanPorts, "ports", "p", false, "Also scan common TCP ports on --domain (only use against hosts you're authorized to scan)")
 	rootCmd.PersistentFlags().BoolVarP(&scanVariations, "variations", "v", false, "Also check common variations of --user (e.g. user1, real_user)")
+	rootCmd.PersistentFlags().BoolVarP(&jsonOutput, "json", "j", false, "Print results as JSON on stdout instead of the coloured summary (the text report is only written if --output is given)")
 	if err := rootCmd.Execute(); err != nil {
 		fmt.Println("Error:", err)
 	}
