@@ -22,6 +22,7 @@ All domain checks run concurrently, so a full scan takes about as long as the sl
 - **Username Check** – Checks whether a profile exists on GitHub, GitLab, Keybase, Hacker News, Telegram, X, and Reddit
 - **Username Variations** *(opt-in via `--variations`)* – Also checks common variations of the username (`user1`, `real_user`, etc.) against the platforms reliable enough to trust for this
 - **Export Results** – Saves the full scan output to a report file
+- **JSON Output** *(via `--json`)*: Prints the results as JSON instead, for piping into `jq`, scripts or other tools
 
 <img width="1437" height="744" alt="image" src="https://github.com/user-attachments/assets/b85a7edc-4737-4e23-ab7f-5a84cb6f1b82" />
 <img width="1433" height="771" alt="image" src="https://github.com/user-attachments/assets/4bd0a6cd-fd44-4bbb-bd34-c5ea240a3602" />
@@ -57,6 +58,15 @@ Also check common variations of a username:
 go run . --user johndoe --variations
 ```
 
+Get JSON for another tool instead of the coloured summary:
+
+```bash
+go run . --domain example.com --json | jq '.domain.ct_subdomains'
+go run . --user johndoe --json | jq -r '.username.platforms[] | select(.found) | .url'
+```
+
+With `--json`, stdout carries only the JSON (no banner or colours), and the text report is written only if you also pass `--output`. Checks that couldn't run show up as an `..._error` field (e.g. `"tls_error"`) rather than disappearing, and sections or fields with nothing in them are left out.
+
 ### Options
 
 - `--domain`, `-d` — Domain to scan (e.g., `example.com`)
@@ -64,6 +74,7 @@ go run . --user johndoe --variations
 - `--output`, `-o` — File to write the full report to (default: `osint_report.txt`)
 - `--ports`, `-p` — Also scan common TCP ports on `--domain`
 - `--variations`, `-v` — Also check common variations of `--user` (e.g. `user1`, `real_user`, `the_user`)
+- `--json`, `-j`: Print results as JSON on stdout instead of the coloured summary
 
 <img width="629" height="484" alt="image" src="https://github.com/user-attachments/assets/9a94efc9-f59d-4131-a277-3f2a030c4d6d" />
 
@@ -74,6 +85,7 @@ Results are printed to the console (with color-coded status) and exported in ful
 
 > A few caveats worth knowing:
 > - **X and Reddit** serve an identical, generic client-rendered page for both real and nonexistent profiles — there's no reliable way to tell them apart without executing JavaScript or an authenticated API, so a "Found" result on either is a lead worth verifying, not proof. Because of this, they're excluded from `--variations`, which only lists positive matches with no surrounding context to judge them by.
+> - **A blocked or rate-limited check** (HTTP 403, 429, 5xx) is reported as "could not determine (HTTP …)" rather than "not found": only a 404 counts as a profile not existing.
 > - **Hacker News** occasionally reports "could not determine" instead of found/not found — it serves a generic block page under heavy request bursts, and the tool would rather say "unsure" than guess wrong.
 > - **Phone numbers** are extracted with a regex over page text — treat matches as leads, not verified numbers.
 > - **crt.sh, Keybase, and the Wayback Machine** are free, rate-limited third-party services and occasionally time out or are unreachable; the tool reports this gracefully rather than failing the whole scan.
