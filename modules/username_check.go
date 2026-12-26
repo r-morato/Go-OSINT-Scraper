@@ -15,15 +15,12 @@ type platformDef struct {
 	Name  string
 	Check func(username string) PlatformCheck
 
-	// Reliable is false for platforms whose "not found" page is
-	// indistinguishable from a real profile without executing JavaScript or
-	// an authenticated API (X and Reddit both serve an identical, generic
-	// client-rendered shell either way -- confirmed by diffing real vs fake
-	// profile pages byte-for-byte). They're still included in the main
-	// single-username check (with the existing caveat), but excluded from
-	// the variations sweep, which only surfaces "found" hits with no
-	// surrounding context -- a guess there would be actively misleading
-	// rather than just a documented caveat.
+	// Reliable is false for platforms that can't tell a real profile from a
+	// missing one without executing JavaScript or an authenticated API (X
+	// serves an identical, generic client-rendered shell either way). Those
+	// are reported as unverifiable in the main check and left out of the
+	// variations sweep, which only surfaces "found" hits with no surrounding
+	// context.
 	Reliable bool
 }
 
@@ -32,8 +29,8 @@ type platformDef struct {
 // covers them; a few need a smarter check because they always return 200.
 var platformDefs = []platformDef{
 	{"GitHub", statusCodeCheck("https://github.com/%s"), true},
-	{"X", statusCodeCheck("https://x.com/%s"), false},
-	{"Reddit", statusCodeCheck("https://reddit.com/user/%s"), false},
+	{"X", xCheck, false},
+	{"Reddit", redditCheck, true},
 	{"GitLab", statusCodeCheck("https://gitlab.com/%s"), true},
 	{"Keybase", keybaseCheck, true},
 	{"Hacker News", hackerNewsCheck, true},
@@ -122,6 +119,53 @@ func statusCodeCheck(urlTemplate string) func(string) PlatformCheck {
 		}
 		return check
 	}
+}
+
+// redditAboutURL is Reddit's public JSON for a user; a variable so tests can
+// point it at a local server.
+var redditAboutURL = "https://www.reddit.com/user/%s/about.json"
+
+type redditAbout struct {
+	Kind string `json:"kind"`
+}
+
+// redditCheck asks Reddit's JSON API instead of loading the profile page,
+// which is a client-rendered shell that looks the same whether or not the
+// user exists. The API answers 404 for a missing (or suspended) account and
+// returns the account ("kind": "t2") for a real one. Anything else, such as a
+// block or rate limit, is reported as undetermined rather than guessed.
+func redditCheck(username string) PlatformCheck {
+	check := PlatformCheck{URL: profileURL("https://www.reddit.com/user/%s", username)}
+
+	throttle("Reddit", time.Second)
+	resp, err := fetch(profileURL(redditAboutURL, username))
+	if err != nil {
+		check.Error = err.Error()
+		return check
+	}
+	defer resp.Body.Close()
+
+	switch resp.StatusCode {
+	case http.StatusOK:
+		var about redditAbout
+		if err := json.NewDecoder(resp.Body).Decode(&about); err != nil || about.Kind != "t2" {
+			check.Error = "could not determine (Reddit returned an unexpected response)"
+			return check
+		}
+		check.Found = true
+	case http.StatusNotFound:
+		// no such user, or suspended
+	default:
+		check.Error = fmt.Sprintf("could not determine (HTTP %d)", resp.StatusCode)
+	}
+	return check
+}
+
+// xCheck doesn't make a request: X serves the same page for real and
+// missing profiles without a logged-in session, so any answer would be a
+// guess. The result says so and points at the profile to open by hand.
+func xCheck(username string) PlatformCheck {
+	return PlatformCheck{URL: profileURL("https://x.com/%s", username), Unverifiable: true}
 }
 
 type keybaseResponse struct {

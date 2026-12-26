@@ -91,4 +91,8 @@ type PlatformCheck struct {
 	URL      string `json:"url,omitempty"`
 	Found    bool   `json:"found"`
 	Error    string `json:"error,omitempty"`
+	// Unverifiable is true for platforms that can't be checked without an
+	// account or a browser (e.g. X); Found is then always false and URL is
+	// the profile to open by hand.
+	Unverifiable bool `json:"unverifiable,omitempty"`
 }

@@ -19,7 +19,7 @@ All domain checks run concurrently, so a full scan takes about as long as the sl
 - **Security Headers Grade** – Grades the site A–F on recommended security headers (HSTS, CSP, etc.), similar to securityheaders.com
 - **Wayback Machine History** – First/last archive.org snapshot for the domain
 - **Port Scan** *(opt-in via `--ports`)* – Concurrent TCP connect scan of ~15 common ports
-- **Username Check** – Checks whether a profile exists on GitHub, GitLab, Keybase, Hacker News, Telegram, X, and Reddit
+- **Username Check** – Checks whether a profile exists on GitHub, GitLab, Keybase, Hacker News, Telegram and Reddit; X is listed as unverifiable with a link to check by hand
 - **Username Variations** *(opt-in via `--variations`)* – Also checks common variations of the username (`user1`, `real_user`, etc.) against the platforms reliable enough to trust for this
 - **Export Results** – Saves the full scan output to a report file
 - **JSON Output** *(via `--json`)*: Prints the results as JSON instead, for piping into `jq`, scripts or other tools
@@ -84,7 +84,8 @@ With `--json`, stdout carries only the JSON (no banner or colours), and the text
 Results are printed to the console (with color-coded status) and exported in full to the report file.
 
 > A few caveats worth knowing:
-> - **X and Reddit** serve an identical, generic client-rendered page for both real and nonexistent profiles — there's no reliable way to tell them apart without executing JavaScript or an authenticated API, so a "Found" result on either is a lead worth verifying, not proof. Because of this, they're excluded from `--variations`, which only lists positive matches with no surrounding context to judge them by.
+> - **X** serves the same client-rendered page for real and nonexistent profiles unless you're logged in, so the tool doesn't guess: X is reported as **unverifiable** with the profile link to open yourself (`"unverifiable": true` in `--json`), and it's left out of `--variations`.
+> - **Reddit** is checked through its public JSON API (`/user/<name>/about.json`) rather than the profile page, which looks the same either way. A missing account and a suspended one both come back as not found.
 > - **A blocked or rate-limited check** (HTTP 403, 429, 5xx) is reported as "could not determine (HTTP …)" rather than "not found": only a 404 counts as a profile not existing.
 > - **Hacker News** occasionally reports "could not determine" instead of found/not found — it serves a generic block page under heavy request bursts, and the tool would rather say "unsure" than guess wrong.
 > - **Phone numbers** are extracted with a regex over page text — treat matches as leads, not verified numbers.
