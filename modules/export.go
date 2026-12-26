@@ -157,6 +157,9 @@ func writeUsernameSection(b *strings.Builder, u UsernameResult) {
 		if p.Error != "" {
 			status = "Error: " + p.Error
 		}
+		if p.Unverifiable {
+			status = "Unverifiable (open the link to check)"
+		}
 		b.WriteString(fmt.Sprintf("  %-12s %-10s %s\n", p.Platform, status, p.URL))
 	}
 

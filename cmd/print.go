@@ -167,6 +167,8 @@ func printUsernameResult(u modules.UsernameResult) {
 	title.Printf("\n=== Username: %s ===\n", u.Username)
 	for _, p := range u.Platforms {
 		switch {
+		case p.Unverifiable:
+			warn.Printf("  %-12s can't verify  %s (open it to check)\n", p.Platform, p.URL)
 		case p.Error != "":
 			bad.Printf("  %-12s error: %s\n", p.Platform, p.Error)
 		case p.Found:
