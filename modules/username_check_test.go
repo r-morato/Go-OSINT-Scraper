@@ -76,3 +76,55 @@ func TestStatusCodeCheckOnlyTrustsOKAndNotFound(t *testing.T) {
 		}
 	}
 }
+
+func TestRedditCheckUsesTheJSONAPI(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.EscapedPath() {
+		case "/user/spez/about.json":
+			w.Write([]byte(`{"kind": "t2", "data": {"name": "spez"}}`))
+		case "/user/nobody/about.json":
+			w.WriteHeader(http.StatusNotFound)
+			w.Write([]byte(`{"message": "Not Found", "error": 404}`))
+		case "/user/blocked/about.json":
+			w.WriteHeader(http.StatusForbidden)
+		default: // a block page served with 200
+			w.Write([]byte(`<html>whoa there, pardner!</html>`))
+		}
+	}))
+	defer srv.Close()
+	old := redditAboutURL
+	redditAboutURL = srv.URL + "/user/%s/about.json"
+	defer func() { redditAboutURL = old }()
+
+	if got := redditCheck("spez"); !got.Found || got.Error != "" || got.URL != "https://www.reddit.com/user/spez" {
+		t.Errorf("real user: got %+v", got)
+	}
+	if got := redditCheck("nobody"); got.Found || got.Error != "" {
+		t.Errorf("missing user should be a clean not found: %+v", got)
+	}
+	for _, name := range []string{"blocked", "weird"} {
+		if got := redditCheck(name); got.Found || got.Error == "" {
+			t.Errorf("%s: want undetermined with an error, got %+v", name, got)
+		}
+	}
+	if got := redditCheck("a/b"); got.URL != "https://www.reddit.com/user/a%2Fb" {
+		t.Errorf("username must be escaped in the profile URL: %q", got.URL)
+	}
+}
+
+func TestXIsReportedAsUnverifiable(t *testing.T) {
+	got := xCheck("jack")
+	if got.Found || got.Error != "" || !got.Unverifiable || got.URL != "https://x.com/jack" {
+		t.Errorf("got %+v", got)
+	}
+}
+
+func TestVariationsUseOnlyVerifiablePlatforms(t *testing.T) {
+	names := map[string]bool{}
+	for _, p := range reliablePlatformDefs() {
+		names[p.Name] = true
+	}
+	if names["X"] || !names["Reddit"] || !names["GitHub"] {
+		t.Errorf("reliable platforms: %v", names)
+	}
+}

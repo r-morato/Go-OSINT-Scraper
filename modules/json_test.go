@@ -68,6 +68,7 @@ func TestJSONReportUsernameFields(t *testing.T) {
 		Platforms: []PlatformCheck{
 			{Platform: "GitHub", URL: "https://github.com/johndoe", Found: true},
 			{Platform: "GitLab", URL: "https://gitlab.com/johndoe", Error: "could not determine (HTTP 429)"},
+			{Platform: "X", URL: "https://x.com/johndoe", Unverifiable: true},
 		},
 		Variations:       []string{"johndoe1"},
 		VariationMatches: []VariationMatch{{Username: "johndoe1", Platform: "GitHub", URL: "https://github.com/johndoe1"}},
@@ -81,6 +82,12 @@ func TestJSONReportUsernameFields(t *testing.T) {
 	gitlab := platforms[1].(map[string]any)
 	if gitlab["found"] != false || gitlab["error"] != "could not determine (HTTP 429)" {
 		t.Errorf("undetermined result should keep found=false and its error: %v", gitlab)
+	}
+	if x := platforms[2].(map[string]any); x["unverifiable"] != true || x["found"] != false {
+		t.Errorf("X should be marked unverifiable, not found: %v", x)
+	}
+	if _, ok := platforms[0].(map[string]any)["unverifiable"]; ok {
+		t.Error("unverifiable should be left out for normal checks")
 	}
 	if m := u["variation_matches"].([]any)[0].(map[string]any); m["username"] != "johndoe1" || m["platform"] != "GitHub" {
 		t.Errorf("variation match fields: %v", m)
